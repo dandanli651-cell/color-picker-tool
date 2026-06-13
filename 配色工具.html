@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Palette Studio · 配色提取工具</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bench, #17171b);
+    color: #e9e9ec;
+    font-family: 'Avenir Next', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    transition: background .6s;
+  }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(10px);} to {opacity:1; transform:none;} }
+
+  header { display:flex; align-items:baseline; gap:14px; padding:20px 28px 0; flex-wrap:wrap; }
+  header h1 { font-size:19px; font-weight:700; letter-spacing:.06em; }
+  header .sub { font-size:12.5px; color:#8b8b93; }
+  #copiedTip { margin-left:auto; font-size:12.5px; color:#9ad; animation:fadeUp .25s ease; display:none; }
+
+  .layout { display:grid; grid-template-columns:330px 1fr; gap:22px; padding:18px 28px 32px; }
+  @media (max-width:900px){ .layout { grid-template-columns:1fr; } }
+
+  .left { display:flex; flex-direction:column; gap:16px; }
+
+  #dropzone {
+    border:1.5px dashed #3a3a42; border-radius:14px; background:var(--benchEdge,#222228);
+    overflow:hidden; cursor:pointer; min-height:170px;
+    display:flex; align-items:center; justify-content:center; transition:border-color .2s;
+  }
+  #dropzone.dragover { border-color:#9ad; }
+  #dropzone.hasimg { cursor:crosshair; }
+  #dropzone img { width:100%; display:block; }
+  #emptyHint { text-align:center; padding:24px; color:#8b8b93; font-size:13.5px; line-height:1.9; }
+  #emptyHint .icon { font-size:30px; margin-bottom:4px; }
+
+  .btn-ghost {
+    padding:8px 14px; border-radius:9px; border:1px solid #3a3a42;
+    background:transparent; color:#c9c9cf; cursor:pointer; font-size:12.5px;
+    font-family:inherit;
+  }
+  .btn-ghost:hover { border-color:#55555f; }
+
+  #pickBanner {
+    font-size:12.5px; padding:9px 12px; border-radius:9px; color:#fff;
+    animation:fadeUp .25s; display:none;
+  }
+  #pickBanner u { cursor:pointer; margin-left:4px; }
+
+  .label {
+    font-size:10.5px; letter-spacing:.14em; color:#7c7c84;
+    font-weight:700; margin-bottom:9px; text-transform:uppercase;
+  }
+  section.panel { display:none; animation:fadeUp .4s ease; }
+  section.panel.show { display:block; }
+
+  #swatches { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+  .swatch {
+    border-radius:8px; height:52px; cursor:pointer; display:flex; align-items:flex-end;
+    justify-content:center; transition:transform .12s; border:1px solid rgba(255,255,255,.08);
+  }
+  .swatch:active { transform:scale(.96); }
+  .swatch span { font-size:8.5px; font-family:ui-monospace,monospace; opacity:0; padding-bottom:4px; transition:opacity .15s; }
+  .swatch:hover span { opacity:1; }
+
+  #roleList { display:flex; flex-direction:column; gap:7px; }
+  .rolerow {
+    display:flex; align-items:center; gap:10px; background:var(--benchEdge,#222228);
+    border-radius:10px; padding:7px 10px;
+  }
+  .rolechip {
+    width:34px; height:34px; border-radius:8px; cursor:pointer; flex-shrink:0;
+    border:1px solid rgba(255,255,255,.12);
+  }
+  .rolechip:hover { outline:2px solid rgba(255,255,255,.45); }
+  .roleinfo { flex:1; min-width:0; }
+  .rolename { font-size:12.5px; }
+  .rolehex { font-size:11px; font-family:ui-monospace,monospace; color:#8b8b93; cursor:pointer; }
+
+  #cssOut {
+    background:#101013; border-radius:10px; padding:12px 14px; font-size:11px;
+    line-height:1.75; font-family:ui-monospace,monospace; color:#b8c5b8;
+    overflow-x:auto; border:1px solid #2a2a30; white-space:pre;
+  }
+  #copyCss {
+    margin-top:8px; width:100%; padding:9px 0; border-radius:9px; border:none;
+    font-weight:600; cursor:pointer; font-size:13px; font-family:inherit;
+  }
+  #shuffleBtn { margin-top:10px; width:100%; }
+
+  /* ───── 预览窗 ───── */
+  .preview-frame {
+    border-radius:16px; overflow:hidden; border:1px solid #2e2e35;
+    background:#0e0e11; display:flex; flex-direction:column; min-height:560px;
+  }
+  .browser-bar {
+    display:flex; align-items:center; gap:6px; padding:10px 14px;
+    background:#1c1c21; border-bottom:1px solid #2e2e35;
+  }
+  .dot { width:11px; height:11px; border-radius:50%; }
+  .urlbox {
+    margin-left:10px; font-size:11.5px; color:#7c7c84; background:#0e0e11;
+    border-radius:6px; padding:4px 14px; font-family:ui-monospace,monospace;
+  }
+  .live { margin-left:auto; font-size:11px; color:#5e5e66; }
+
+  #previewEmpty {
+    flex:1; display:flex; align-items:center; justify-content:center;
+    color:#5e5e66; font-size:13.5px; text-align:center; line-height:2; padding:24px;
+  }
+  #site { flex:1; overflow-y:auto; transition:all .5s; display:none; }
+
+  /* mockup 内部样式全部走 CSS 变量 */
+  #site { background:var(--p-bg); color:var(--p-text); }
+  .m-nav { display:flex; align-items:center; gap:22px; padding:16px 34px; border-bottom:1px solid var(--p-line); }
+  .m-nav strong { font-size:15px; letter-spacing:.02em; }
+  .m-nav strong i { color:var(--p-primary); font-style:normal; }
+  .m-nav a { font-size:12.5px; opacity:.72; color:inherit; text-decoration:none; }
+  .m-cta {
+    margin-left:auto; padding:7px 18px; border-radius:8px; border:none;
+    background:var(--p-primary); color:var(--p-onprimary); font-size:12.5px;
+    font-weight:600; cursor:pointer; font-family:inherit;
+  }
+  .m-hero { padding:52px 34px 40px; max-width:660px; }
+  .m-badge {
+    display:inline-block; font-size:11px; letter-spacing:.12em; font-weight:700;
+    color:var(--p-accent); border:1px solid var(--p-accentline); border-radius:99px;
+    padding:4px 12px; margin-bottom:18px;
+  }
+  .m-hero h2 { font-size:36px; line-height:1.25; font-weight:800; margin-bottom:14px; }
+  .m-hero h2 em { color:var(--p-primary); font-style:normal; }
+  .m-hero p { font-size:14.5px; line-height:1.8; opacity:.78; max-width:480px; margin-bottom:26px; }
+  .m-btns { display:flex; gap:12px; }
+  .m-primary {
+    padding:11px 26px; border-radius:10px; border:none; background:var(--p-primary);
+    color:var(--p-onprimary); font-weight:700; font-size:14px; cursor:pointer; font-family:inherit;
+  }
+  .m-outline {
+    padding:11px 26px; border-radius:10px; background:transparent;
+    border:1.5px solid var(--p-outline); color:var(--p-text); font-size:14px;
+    cursor:pointer; font-family:inherit;
+  }
+  .m-cards {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+    gap:16px; padding:0 34px 44px;
+  }
+  .m-card {
+    background:var(--p-surface); border-radius:14px; padding:20px 18px;
+    border:1px solid var(--p-surfaceline); color:var(--p-onsurface);
+  }
+  .m-card .ic { font-size:22px; margin-bottom:10px; }
+  .m-card b { display:block; font-size:14px; margin-bottom:6px; }
+  .m-card small { font-size:12.5px; line-height:1.7; opacity:.75; display:block; }
+  .m-banner {
+    margin:0 34px 34px; border-radius:14px; padding:26px 28px;
+    background:linear-gradient(120deg, var(--p-primary), var(--p-accent));
+    color:var(--p-onmix); display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  }
+  .m-banner .bt { flex:1; min-width:200px; }
+  .m-banner b { font-weight:800; font-size:17px; display:block; margin-bottom:4px; }
+  .m-banner small { font-size:12.5px; opacity:.85; }
+  .m-banner button {
+    padding:10px 22px; border-radius:9px; border:none; background:var(--p-onmix);
+    color:var(--p-mix); font-weight:700; cursor:pointer; font-size:13px; font-family:inherit;
+  }
+  .m-footer { padding:18px 34px; font-size:11.5px; opacity:.55; border-top:1px solid var(--p-line); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PALETTE&nbsp;STUDIO</h1>
+  <span class="sub">上传图片 → 提取主色 → 实时套用到网页</span>
+  <span id="copiedTip">✓ 已复制</span>
+</header>
+
+<div class="layout">
+  <!-- ═══════ 左栏 ═══════ -->
+  <div class="left">
+    <div id="dropzone">
+      <div id="emptyHint">
+        <div class="icon">🎨</div>
+        点击或拖拽图片到这里<br>
+        <button id="sampleBtn" class="btn-ghost" style="margin-top:10px">先用示例图试试 →</button>
+      </div>
+      <img id="theImage" alt="已上传的图片" style="display:none">
+    </div>
+    <input type="file" id="fileInput" accept="image/*" hidden>
+
+    <div id="imgActions" style="display:none; gap:8px">
+      <button class="btn-ghost" id="changeBtn">换一张图</button>
+      <button class="btn-ghost" id="sampleBtn2">换示例图</button>
+    </div>
+
+    <div id="pickBanner">🖱 正在为「<span id="pickName"></span>」吸色 — 点击图片任意位置取色,<u id="pickCancel">取消</u></div>
+
+    <section class="panel" id="swatchPanel">
+      <div class="label">提取的主色 · 点击复制</div>
+      <div id="swatches"></div>
+    </section>
+
+    <section class="panel" id="rolePanel">
+      <div class="label">角色映射 · 点色块换色 / 点🖱从图吸色</div>
+      <div id="roleList"></div>
+      <button class="btn-ghost" id="shuffleBtn">🎲 随机换一种搭配</button>
+    </section>
+
+    <section class="panel" id="exportPanel">
+      <div class="label">导出</div>
+      <div id="cssOut"></div>
+      <button id="copyCss">复制 CSS 变量</button>
+    </section>
+  </div>
+
+  <!-- ═══════ 右栏:预览 ═══════ -->
+  <div class="preview-frame">
+    <div class="browser-bar">
+      <span class="dot" style="background:#ff5f57"></span>
+      <span class="dot" style="background:#febc2e"></span>
+      <span class="dot" style="background:#28c840"></span>
+      <span class="urlbox">preview.yoursite.com</span>
+      <span class="live">实时预览</span>
+    </div>
+
+    <div id="previewEmpty">← 上传一张图片<br>这里会出现一个用它配色的完整网页</div>
+
+    <div id="site">
+      <nav class="m-nav">
+        <strong><i>●</i> Horizon</strong>
+        <a href="javascript:void(0)">产品</a>
+        <a href="javascript:void(0)">定价</a>
+        <a href="javascript:void(0)">案例</a>
+        <button class="m-cta">开始使用</button>
+      </nav>
+      <section class="m-hero">
+        <div class="m-badge">全新发布 V2.0</div>
+        <h2>把你的灵感图<br>变成<em>整套网页配色</em></h2>
+        <p>这段页面的所有颜色——背景、卡片、按钮、文字——都来自左侧图片提取的色板。换一张图,整个页面随之换装。</p>
+        <div class="m-btns">
+          <button class="m-primary">免费试用</button>
+          <button class="m-outline">查看文档</button>
+        </div>
+      </section>
+      <section class="m-cards">
+        <div class="m-card"><div class="ic">⚡</div><b>毫秒级提取</b><small>中位切分算法,在浏览器本地完成,不上传任何数据。</small></div>
+        <div class="m-card"><div class="ic">🎯</div><b>智能角色分配</b><small>按明度与饱和度自动判断背景、主色与文字色。</small></div>
+        <div class="m-card"><div class="ic">📋</div><b>一键导出</b><small>生成 CSS 变量,直接粘贴进你的设计系统。</small></div>
+      </section>
+      <section class="m-banner">
+        <div class="bt"><b>渐变横幅也自动生成</b><small>由主色与强调色混合而成</small></div>
+        <button>立即体验</button>
+      </section>
+      <footer class="m-footer">© 2026 Horizon · 本页面配色由 Palette Studio 实时生成</footer>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ───────────────────────── 颜色工具函数 ───────────────────────── */
+const hx = (r,g,b) => "#" + [r,g,b].map(v => Math.round(v).toString(16).padStart(2,"0")).join("");
+const hexToRgb = h => { const n = parseInt(h.slice(1),16); return [(n>>16)&255,(n>>8)&255,n&255]; };
+const luminance = ([r,g,b]) => {
+  const f = v => { v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); };
+  return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);
+};
+const saturation = ([r,g,b]) => { const mx=Math.max(r,g,b),mn=Math.min(r,g,b); return mx===0?0:(mx-mn)/mx; };
+const textOn = h => luminance(hexToRgb(h)) > 0.35 ? "#1a1a1e" : "#ffffff";
+const mix = (h1,h2,t) => { const a=hexToRgb(h1),b=hexToRgb(h2);
+  return hx(a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t); };
+const dist = (a,b) => (a[0]-b[0])**2 + (a[1]-b[1])**2 + (a[2]-b[2])**2;
+
+/* ───────────────────── 中位切分法提取主色 ───────────────────── */
+function medianCut(pixels, depth) {
+  if (depth === 0 || pixels.length === 0) {
+    if (pixels.length === 0) return [];
+    const avg = [0,0,0];
+    for (const p of pixels) { avg[0]+=p[0]; avg[1]+=p[1]; avg[2]+=p[2]; }
+    return [[avg[0]/pixels.length, avg[1]/pixels.length, avg[2]/pixels.length, pixels.length]];
+  }
+  const ranges = [0,1,2].map(c => {
+    let mn=255, mx=0;
+    for (const p of pixels) { if(p[c]<mn)mn=p[c]; if(p[c]>mx)mx=p[c]; }
+    return mx-mn;
+  });
+  const ch = ranges.indexOf(Math.max(...ranges));
+  const sorted = [...pixels].sort((a,b) => a[ch]-b[ch]);
+  const mid = sorted.length >> 1;
+  return [...medianCut(sorted.slice(0,mid), depth-1), ...medianCut(sorted.slice(mid), depth-1)];
+}
+
+function extractPalette(img, count = 6) {
+  const cv = document.createElement("canvas");
+  const scale = Math.min(1, 110 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  cv.width  = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+  cv.height = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+  const ctx = cv.getContext("2d");
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  const pixels = [];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i+3] > 128) pixels.push([data[i], data[i+1], data[i+2]]);
+  }
+  const boxes = medianCut(pixels, 3).sort((a,b) => b[3]-a[3]);
+  const picked = [];
+  for (const b of boxes) {
+    if (picked.every(p => dist(p,b) > 900)) picked.push(b);
+    if (picked.length === count) break;
+  }
+  for (const b of boxes) {
+    if (picked.length >= count) break;
+    if (!picked.includes(b)) picked.push(b);
+  }
+  return picked.map(p => hx(p[0], p[1], p[2]));
+}
+
+/* ─────────────── 按明度/饱和度智能分配 UI 角色 ─────────────── */
+function assignRoles(colors) {
+  const info = colors.map(h => {
+    const rgb = hexToRgb(h);
+    return { hex:h, lum:luminance(rgb), sat:saturation(rgb) };
+  });
+  const byLum = [...info].sort((a,b) => a.lum - b.lum);
+  const darkest = byLum[0], lightest = byLum[byLum.length-1];
+  const isDark = lightest.lum < 0.45;
+  const bg = isDark ? darkest : lightest;
+  const text = isDark ? lightest : darkest;
+  const rest = info.filter(c => c !== bg && c !== text);
+  const bySat = [...rest].sort((a,b) =>
+    b.sat*(1-Math.abs(b.lum-0.5)) - a.sat*(1-Math.abs(a.lum-0.5)));
+  const primary = bySat[0] || text;
+  const accent = bySat.find(c => c !== primary &&
+    dist(hexToRgb(c.hex), hexToRgb(primary.hex)) > 1200) || bySat[1] || primary;
+  const surf = rest.find(c => c !== primary && c !== accent);
+  return {
+    background: bg.hex,
+    surface: surf ? mix(bg.hex, surf.hex, 0.35) : mix(bg.hex, text.hex, 0.07),
+    primary: primary.hex,
+    accent: accent.hex,
+    text: text.hex,
+  };
+}
+
+/* ──────────── 生成内置示例图 ──────────── */
+let sampleSeed = 0;
+function makeSampleImage() {
+  const cv = document.createElement("canvas");
+  cv.width = 640; cv.height = 400;
+  const ctx = cv.getContext("2d");
+  const palettes = [
+    ["#0f2b46","#1d5c8f","#e8a64d","#f4e3c1","#c1442e"],
+    ["#2d1b3d","#7b3f8c","#e85d9a","#ffd6e8","#3fc1c9"],
+    ["#1a3a2a","#4f7942","#a8c97f","#f2e8cf","#bc6c25"],
+  ];
+  const p = palettes[sampleSeed++ % palettes.length];
+  const g = ctx.createLinearGradient(0,0,640,400);
+  g.addColorStop(0,p[0]); g.addColorStop(0.55,p[1]); g.addColorStop(1,p[3]);
+  ctx.fillStyle = g; ctx.fillRect(0,0,640,400);
+  ctx.fillStyle = p[2];
+  ctx.beginPath(); ctx.arc(480,120,90,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = p[4];
+  ctx.beginPath(); ctx.moveTo(0,400); ctx.lineTo(260,200); ctx.lineTo(420,400); ctx.fill();
+  ctx.fillStyle = p[3];
+  ctx.beginPath(); ctx.moveTo(300,400); ctx.lineTo(520,240); ctx.lineTo(640,400); ctx.fill();
+  return cv.toDataURL("image/png");
+}
+
+/* ═══════════════════════════ 状态与渲染 ═══════════════════════════ */
+const $ = id => document.getElementById(id);
+const ROLE_META = [
+  ["background","背景 Background"],
+  ["surface","卡片 Surface"],
+  ["primary","主色 Primary"],
+  ["accent","强调 Accent"],
+  ["text","文字 Text"],
+];
+
+let palette = [];
+let roles = null;
+let pickTarget = null;
+let copiedTimer = null;
+
+function copyText(txt, label) {
+  const done = () => {
+    $("copiedTip").textContent = "✓ 已复制 " + label;
+    $("copiedTip").style.display = "inline";
+    if (roles) $("copiedTip").style.color = roles.accent;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => $("copiedTip").style.display = "none", 1400);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  } else fallbackCopy(txt, done);
+}
+function fallbackCopy(txt, done) {
+  const ta = document.createElement("textarea");
+  ta.value = txt; document.body.appendChild(ta);
+  ta.select(); document.execCommand("copy"); ta.remove(); done();
+}
+
+function renderSwatches() {
+  const box = $("swatches");
+  box.innerHTML = "";
+  palette.forEach(c => {
+    const d = document.createElement("div");
+    d.className = "swatch";
+    d.style.background = c;
+    d.title = "复制 " + c;
+    const s = document.createElement("span");
+    s.textContent = c.slice(1);
+    s.style.color = textOn(c);
+    d.appendChild(s);
+    d.onclick = () => copyText(c, c);
+    box.appendChild(d);
+  });
+  $("swatchPanel").classList.add("show");
+}
+
+function renderRoles() {
+  const list = $("roleList");
+  list.innerHTML = "";
+  ROLE_META.forEach(([key, label]) => {
+    const row = document.createElement("div");
+    row.className = "rolerow";
+
+    const chip = document.createElement("div");
+    chip.className = "rolechip";
+    chip.style.background = roles[key];
+    chip.title = "点击切换为色板中的下一个颜色";
+    chip.onclick = () => {
+      const idx = palette.indexOf(roles[key]);
+      roles[key] = palette[(idx + 1) % palette.length] || roles[key];
+      renderRoles(); applyToSite();
+    };
+
+    const info = document.createElement("div");
+    info.className = "roleinfo";
+    const nm = document.createElement("div");
+    nm.className = "rolename"; nm.textContent = label;
+    const hexEl = document.createElement("div");
+    hexEl.className = "rolehex"; hexEl.textContent = roles[key];
+    hexEl.onclick = () => copyText(roles[key], roles[key]);
+    info.appendChild(nm); info.appendChild(hexEl);
+
+    const pickBtn = document.createElement("button");
+    pickBtn.className = "btn-ghost";
+    pickBtn.style.padding = "5px 9px";
+    pickBtn.textContent = "🖱";
+    pickBtn.title = "从图片吸色";
+    if (pickTarget === key) pickBtn.style.borderColor = roles.accent;
+    pickBtn.onclick = () => {
+      pickTarget = key;
+      $("pickName").textContent = label;
+      $("pickBanner").style.display = "block";
+      $("pickBanner").style.background = mix("#17171b", roles.accent, 0.25);
+      renderRoles();
+    };
+
+    row.appendChild(chip); row.appendChild(info); row.appendChild(pickBtn);
+    list.appendChild(row);
+  });
+  $("rolePanel").classList.add("show");
+}
+
+function renderExport() {
+  const css = ":root {\n" +
+    "  --color-background: " + roles.background + ";\n" +
+    "  --color-surface: " + roles.surface + ";\n" +
+    "  --color-primary: " + roles.primary + ";\n" +
+    "  --color-accent: " + roles.accent + ";\n" +
+    "  --color-text: " + roles.text + ";\n}";
+  $("cssOut").textContent = css;
+  const btn = $("copyCss");
+  btn.style.background = roles.primary;
+  btn.style.color = textOn(roles.primary);
+  btn.onclick = () => copyText(css, "CSS 变量");
+  $("exportPanel").classList.add("show");
+}
+
+function applyToSite() {
+  const r = roles, s = $("site").style;
+  s.setProperty("--p-bg", r.background);
+  s.setProperty("--p-text", r.text);
+  s.setProperty("--p-primary", r.primary);
+  s.setProperty("--p-onprimary", textOn(r.primary));
+  s.setProperty("--p-accent", r.accent);
+  s.setProperty("--p-accentline", mix(r.background, r.accent, 0.5));
+  s.setProperty("--p-surface", r.surface);
+  s.setProperty("--p-surfaceline", mix(r.surface, r.text, 0.1));
+  s.setProperty("--p-onsurface", textOn(r.surface) === "#ffffff"
+    ? mix(r.surface, "#ffffff", 0.92) : mix(r.surface, "#1a1a1e", 0.92));
+  s.setProperty("--p-line", mix(r.background, r.text, 0.12));
+  s.setProperty("--p-outline", mix(r.background, r.text, 0.3));
+  const m = mix(r.primary, r.accent, 0.5);
+  s.setProperty("--p-mix", m);
+  s.setProperty("--p-onmix", textOn(m));
+  $("site").style.display = "block";
+  $("previewEmpty").style.display = "none";
+  /* 工作台底色被主色轻微染色 */
+  document.body.style.setProperty("--bench", mix("#17171b", r.primary, 0.07));
+  document.body.style.setProperty("--benchEdge", mix("#222228", r.primary, 0.1));
+  renderExport();
+}
+
+/* ──────────── 图片加载与吸色 ──────────── */
+function loadImage(src) {
+  const img = new Image();
+  img.onload = () => {
+    const el = $("theImage");
+    el.src = src;
+    el.style.display = "block";
+    $("emptyHint").style.display = "none";
+    $("dropzone").classList.add("hasimg");
+    $("imgActions").style.display = "flex";
+    palette = extractPalette(img, 6);
+    roles = assignRoles(palette);
+    pickTarget = null;
+    $("pickBanner").style.display = "none";
+    renderSwatches(); renderRoles(); applyToSite();
+  };
+  img.src = src;
+}
+
+function onFile(file) {
+  if (!file || !file.type.startsWith("image/")) return;
+  const reader = new FileReader();
+  reader.onload = e => loadImage(e.target.result);
+  reader.readAsDataURL(file);
+}
+
+$("theImage").addEventListener("click", e => {
+  e.stopPropagation();
+  const img = $("theImage");
+  const rect = img.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width * img.naturalWidth;
+  const y = (e.clientY - rect.top) / rect.height * img.naturalHeight;
+  const cv = document.createElement("canvas");
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const ctx = cv.getContext("2d");
+  ctx.drawImage(img, 0, 0);
+  const d = ctx.getImageData(Math.min(x, cv.width-1), Math.min(y, cv.height-1), 1, 1).data;
+  const picked = hx(d[0], d[1], d[2]);
+  if (pickTarget) {
+    roles[pickTarget] = picked;
+    pickTarget = null;
+    $("pickBanner").style.display = "none";
+    renderRoles(); applyToSite();
+  } else {
+    palette = [picked, ...palette.filter(c => c !== picked)].slice(0, 8);
+    renderSwatches(); renderRoles();
+  }
+});
+
+/* ──────────── 事件绑定 ──────────── */
+const dz = $("dropzone");
+dz.addEventListener("click", () => { if (!$("theImage").src) $("fileInput").click(); });
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("dragover"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+dz.addEventListener("drop", e => {
+  e.preventDefault(); dz.classList.remove("dragover");
+  onFile(e.dataTransfer.files[0]);
+});
+$("fileInput").addEventListener("change", e => onFile(e.target.files[0]));
+$("sampleBtn").addEventListener("click", e => { e.stopPropagation(); loadImage(makeSampleImage()); });
+$("sampleBtn2").addEventListener("click", () => loadImage(makeSampleImage()));
+$("changeBtn").addEventListener("click", () => $("fileInput").click());
+$("pickCancel").addEventListener("click", () => {
+  pickTarget = null; $("pickBanner").style.display = "none"; renderRoles();
+});
+$("shuffleBtn").addEventListener("click", () => {
+  roles = assignRoles([...palette].sort(() => Math.random() - 0.5));
+  renderRoles(); applyToSite();
+});
+</script>
+</body>
+</html>
